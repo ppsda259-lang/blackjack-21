@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="mn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Blackjack Mongolia</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root{--felt:#0f4a2e;--felt2:#0a3320;--gold:#e9bf5a;--ink:#14110a;--card:#fbf8f0;--red:#c4302b}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--felt2);color:#fff;font-family:-apple-system,"Segoe UI",Roboto,sans-serif}
+  body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) 14px env(safe-area-inset-bottom);
+    background:radial-gradient(ellipse at 50% 30%,var(--felt) 0%,var(--felt2) 75%)}
+  header{display:flex;justify-content:space-between;align-items:center;padding:12px 2px}
+  h1{font-size:18px;margin:0;color:var(--gold);letter-spacing:.3px}
+  .bank{font-weight:700;font-size:17px;background:rgba(0,0,0,.35);border:1px solid var(--gold);border-radius:20px;padding:6px 14px}
+  main{flex:1;display:flex;flex-direction:column;justify-content:space-around;min-height:0}
+  .zone{text-align:center}
+  .label{font-size:14px;opacity:.85;margin-bottom:8px;min-height:20px}
+  .hand{display:flex;justify-content:center;min-height:104px}
+  .card{width:68px;height:98px;background:var(--card);color:var(--ink);border-radius:9px;margin-left:-26px;
+    box-shadow:0 3px 8px rgba(0,0,0,.45);padding:6px 7px;text-align:left;font-weight:700;font-size:20px;line-height:1;
+    display:flex;flex-direction:column;justify-content:space-between;animation:deal .25s ease-out}
+  .card:first-child{margin-left:0}
+  .card.red{color:var(--red)}
+  .card .big{font-size:34px;text-align:center}
+  .card .low{align-self:flex-end;transform:rotate(180deg)}
+  .card.back{background:repeating-linear-gradient(45deg,#1b1b1b 0 6px,#2a2a2a 6px 12px);border:3px solid var(--gold)}
+  @keyframes deal{from{transform:translateY(-30px);opacity:0}to{transform:none;opacity:1}}
+  #msg{text-align:center;font-size:22px;font-weight:800;min-height:30px;color:var(--gold)}
+  .controls{padding:10px 0 16px}
+  .row{display:flex;gap:10px;justify-content:center;margin-top:10px}
+  button{font:inherit;font-weight:700;border:0;border-radius:12px;padding:14px 0;flex:1;font-size:17px;cursor:pointer;color:var(--ink);background:var(--gold)}
+  button.alt{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.3)}
+  button:disabled{opacity:.35}
+  button:active{transform:scale(.97)}
+  .chips button{padding:10px 0;font-size:15px;border-radius:30px}
+  .bet{text-align:center;font-size:15px;opacity:.9}
+  .hide{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>Blackjack Mongolia</h1>
+  <div class="bank">🪙 <span id="coins">1000</span></div>
+</header>
+
+<main>
+  <section class="zone">
+    <div class="label">Дилер <span id="dscore"></span></div>
+    <div class="hand" id="dealer"></div>
+  </section>
+
+  <div id="msg"></div>
+
+  <section class="zone">
+    <div class="hand" id="player"></div>
+    <div class="label" style="margin:8px 0 0">Та <span id="pscore"></span></div>
+  </section>
+</main>
+
+<div class="controls">
+  <div id="betUI">
+    <div class="bet">Бооцоо: <b id="bet">50</b></div>
+    <div class="row chips">
+      <button class="alt" data-b="10">10</button>
+      <button class="alt" data-b="50">50</button>
+      <button class="alt" data-b="100">100</button>
+      <button class="alt" data-b="500">500</button>
+    </div>
+    <div class="row"><button id="deal">Тараах</button></div>
+  </div>
+  <div id="playUI" class="hide">
+    <div class="row">
+      <button id="hit">Нэмэх</button>
+      <button id="stand" class="alt">Зогсох</button>
+      <button id="dbl" class="alt">x2</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); try { tg.setHeaderColor('#0a3320'); tg.setBackgroundColor('#0a3320'); } catch(e){} }
+
+const $ = id => document.getElementById(id);
+const START = 1000;
+let coins = START, bet = 50, deck = [], P = [], D = [], playing = false, doubled = false;
+
+try { const s = localStorage.getItem('bj_coins'); if (s !== null) coins = Math.max(0, parseInt(s, 10) || 0); } catch(e){}
+if (coins < 10) coins = START;
+
+function save(){ try { localStorage.setItem('bj_coins', coins); } catch(e){} }
+function haptic(t){ try { tg.HapticFeedback.impactOccurred(t || 'light'); } catch(e){} }
+
+function newDeck(){
+  const suits = ['♠','♥','♦','♣'], ranks = ['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+  deck = [];
+  for (let d = 0; d < 4; d++) for (const s of suits) for (const r of ranks) deck.push({r, s});
+  for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+}
+function draw(){ if (deck.length < 20) newDeck(); return deck.pop(); }
+
+function score(h){
+  let t = 0, a = 0;
+  for (const c of h) {
+    if (c.r === 'A') { a++; t += 11; }
+    else if ('JQK'.includes(c.r)) t += 10;
+    else t += +c.r;
+  }
+  while (t > 21 && a > 0) { t -= 10; a--; }
+  return t;
+}
+
+function cardHTML(c){
+  const red = c.s === '♥' || c.s === '♦' ? ' red' : '';
+  return `<div class="card${red}"><span>${c.r}${c.s}</span><span class="big">${c.s}</span><span class="low">${c.r}${c.s}</span></div>`;
+}
+function render(hideHole){
+  $('player').innerHTML = P.map(cardHTML).join('');
+  $('dealer').innerHTML = D.map((c, i) => (hideHole && i === 1) ? '<div class="card back"></div>' : cardHTML(c)).join('');
+  $('pscore').textContent = P.length ? '(' + score(P) + ')' : '';
+  $('dscore').textContent = D.length ? (hideHole ? '' : '(' + score(D) + ')') : '';
+  $('coins').textContent = coins;
+  $('bet').textContent = bet;
+}
+function setUI(play){
+  $('betUI').classList.toggle('hide', play);
+  $('playUI').classList.toggle('hide', !play);
+}
+
+function deal(){
+  if (bet > coins) bet = Math.max(10, Math.min(coins, bet));
+  if (coins < bet) return;
+  coins -= bet; save();
+  newDeckIfNeeded();
+  P = [draw(), draw()]; D = [draw(), draw()];
+  playing = true; doubled = false;
+  $('msg').textContent = '';
+  setUI(true);
+  $('dbl').disabled = coins < bet;
+  render(true); haptic();
+  if (score(P) === 21) finish();
+}
+function newDeckIfNeeded(){ if (deck.length < 20) newDeck(); }
+
+function hit(){
+  if (!playing) return;
+  P.push(draw()); haptic();
+  $('dbl').disabled = true;
+  render(true);
+  if (score(P) >= 21) finish();
+}
+function stand(){ if (playing) finish(); }
+function dbl(){
+  if (!playing || coins < bet) return;
+  coins -= bet; bet *= 2; doubled = true; save();
+  P.push(draw()); render(true); finish();
+}
+
+function finish(){
+  playing = false;
+  const ps = score(P);
+  if (ps <= 21 && !(ps === 21 && P.length === 2)) { while (score(D) < 17) D.push(draw()); }
+  const ds = score(D);
+  const pBJ = ps === 21 && P.length === 2, dBJ = ds === 21 && D.length === 2;
+  let text, win = 0;
+  if (ps > 21) { text = 'Хэтэрлээ! Хожигдлоо'; }
+  else if (pBJ && !dBJ) { text = 'Blackjack! 🎉'; win = Math.floor(bet * 2.5); }
+  else if (dBJ && !pBJ) { text = 'Дилерт Blackjack'; }
+  else if (ds > 21) { text = 'Дилер хэтэрлээ! Хожлоо 🎉'; win = bet * 2; }
+  else if (ps > ds) { text = 'Хожлоо! 🎉'; win = bet * 2; }
+  else if (ps < ds) { text = 'Хожигдлоо'; }
+  else { text = 'Тэнцлээ'; win = bet; }
+  coins += win; save();
+  if (doubled) bet = bet / 2;
+  render(false);
+  $('msg').textContent = text;
+  haptic(win > bet ? 'heavy' : 'medium');
+  if (coins < 10) { coins = START; save(); $('msg').textContent = text + ' · Шинэ 1000 🪙 авлаа'; }
+  if (bet > coins) bet = Math.max(10, coins);
+  setTimeout(() => { setUI(false); $('coins').textContent = coins; $('bet').textContent = bet; }, 1600);
+}
+
+document.querySelectorAll('[data-b]').forEach(b => b.onclick = () => {
+  bet = Math.min(+b.dataset.b, coins); $('bet').textContent = bet; haptic();
+});
+$('deal').onclick = deal;
+$('hit').onclick = hit;
+$('stand').onclick = stand;
+$('dbl').onclick = dbl;
+
+newDeck();
+if (bet > coins) bet = coins;
+render(false);
+</script>
+</body>
+</html>
